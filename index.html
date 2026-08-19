@@ -851,10 +851,29 @@
         </footer>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script>
+        // Tracks CDN dependencies that fail to load so failures surface instead of
+        // turning into opaque "undefined is not a function" errors later on.
+        window.failedDependencies = [];
+        function reportDependencyFailure(name) {
+            window.failedDependencies.push(name);
+            console.error(`Failed to load required library: ${name}`);
+        }
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"
+            onerror="reportDependencyFailure('html2canvas')"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"
+            onerror="reportDependencyFailure('jsPDF')"></script>
 
     <script>
+        // Surface otherwise invisible failures (uncaught errors and rejected promises)
+        window.addEventListener('error', event => {
+            console.error('Uncaught error:', event.error || event.message);
+        });
+        window.addEventListener('unhandledrejection', event => {
+            console.error('Unhandled promise rejection:', event.reason);
+        });
+
         // Resume data
         const resumeData = {
             "personal": {
@@ -946,36 +965,52 @@
             ]
         };
 
-        // Mobile navigation toggle
-        document.addEventListener('DOMContentLoaded', function() {
-            const mobileNavToggle = document.getElementById('mobile-nav-toggle');
-            const mainNav = document.getElementById('main-nav');
-           
+        // Runs an initialisation step in isolation so a failure in one step cannot
+        // stop the remaining steps, while still reporting what went wrong.
+        function runStep(name, step) {
+            try {
+                step();
+            } catch (error) {
+                console.error(`Initialisation step "${name}" failed:`, error);
+            }
+        }
+
+        // Returns the element for `id` or throws a descriptive error.
+        function requireElement(id) {
+            const element = document.getElementById(id);
+            if (!element) {
+                throw new Error(`Missing required element #${id}`);
+            }
+            return element;
+        }
+
+        function setupMobileNav() {
+            const mobileNavToggle = requireElement('mobile-nav-toggle');
+            const mainNav = requireElement('main-nav');
+
             mobileNavToggle.addEventListener('click', function() {
                 mainNav.classList.toggle('mobile-nav-open');
                 mobileNavToggle.textContent = mainNav.classList.contains('mobile-nav-open') ? '✕' : '☰';
             });
 
             // Close mobile menu when clicking on a link
-            const navLinks = document.querySelectorAll('.nav-item a');
-            navLinks.forEach(link => {
+            document.querySelectorAll('.nav-item a').forEach(link => {
                 link.addEventListener('click', function() {
                     mainNav.classList.remove('mobile-nav-open');
                     mobileNavToggle.textContent = '☰';
                 });
             });
+        }
 
-            // Set current year in footer
-            document.getElementById('current-year').textContent = new Date().getFullYear();
-
-            // Populate skills
-            populateSkills();
-           
-            // Populate experience
-            populateExperience();
-           
-            // Populate education
-            populateEducation();
+        document.addEventListener('DOMContentLoaded', function() {
+            runStep('mobile navigation', setupMobileNav);
+            runStep('footer year', () => {
+                requireElement('current-year').textContent = new Date().getFullYear();
+            });
+            runStep('skills', populateSkills);
+            runStep('experience', populateExperience);
+            runStep('education', populateEducation);
+            runStep('smooth scrolling', setupSmoothScrolling);
         });
 
         // Render stars for skill ratings
@@ -987,13 +1022,22 @@
             return starsHTML;
         }
 
+        // Returns an array from `resumeData` or throws a descriptive error.
+        function requireList(key) {
+            const list = resumeData[key];
+            if (!Array.isArray(list)) {
+                throw new Error(`resumeData.${key} is missing or not an array`);
+            }
+            return list;
+        }
+
         // Populate skills section
         function populateSkills() {
-            const professionalSkillsContainer = document.getElementById('professional-skills');
-            const languageSkillsContainer = document.getElementById('language-skills');
+            const professionalSkillsContainer = requireElement('professional-skills');
+            const languageSkillsContainer = requireElement('language-skills');
            
             // Professional skills
-            resumeData.skills.forEach(skill => {
+            requireList('skills').forEach(skill => {
                 const skillHTML = `
                     <div class="skill-item">
                         <div class="skill-info">
@@ -1009,7 +1053,7 @@
             });
            
             // Language skills
-            resumeData.languages.forEach(language => {
+            requireList('languages').forEach(language => {
                 const languageHTML = `
                     <div class="skill-item">
                         <div class="skill-info">
@@ -1027,12 +1071,12 @@
 
         // Populate experience section
         function populateExperience() {
-            const experienceContainer = document.getElementById('experience-content');
+            const experienceContainer = requireElement('experience-content');
            
             // Work experience
-            resumeData.experience.forEach(exp => {
+            requireList('experience').forEach(exp => {
                 let responsibilitiesHTML = '';
-                exp.responsibilities.forEach(resp => {
+                (exp.responsibilities || []).forEach(resp => {
                     responsibilitiesHTML += `<li>${resp}</li>`;
                 });
                
@@ -1061,9 +1105,9 @@
 
         // Populate education section
         function populateEducation() {
-            const educationContainer = document.getElementById('education-content');
+            const educationContainer = requireElement('education-content');
            
-            resumeData.education.forEach(edu => {
+            requireList('education').forEach(edu => {
                 const eduHTML = `
                     <div class="education-card">
                         <div class="education-icon"><i class="fas fa-graduation-cap"></i></div>
@@ -1080,18 +1124,27 @@
 
         // Generate PDF resume with enhanced functionality
         async function generatePDF() {
+            const downloadButtons = document.querySelectorAll('.download-btn');
+
             try {
-                // Get all download buttons
-                const downloadButtons = document.querySelectorAll('.download-btn');
-               
                 // Show loading state on all buttons
                 downloadButtons.forEach(btn => {
                     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating PDF...';
                     btn.disabled = true;
                 });
-               
+
+                if (window.failedDependencies.length > 0) {
+                    throw new Error(`Required libraries failed to load: ${window.failedDependencies.join(', ')}`);
+                }
+                if (!window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
+                    throw new Error('jsPDF is not available');
+                }
+                if (typeof html2canvas !== 'function') {
+                    throw new Error('html2canvas is not available');
+                }
+
                 const { jsPDF } = window.jspdf;
-                const input = document.getElementById('resume-content');
+                const input = requireElement('resume-content');
                
                 // Scroll to top to ensure full content capture
                 window.scrollTo(0, 0);
@@ -1158,13 +1211,14 @@
             } catch (error) {
                 console.error('Error generating PDF:', error);
                
-                // Show error state
-                const downloadButtons = document.querySelectorAll('.download-btn');
+                // Show error state, including the reason, so the failure is not silent
                 downloadButtons.forEach(btn => {
                     btn.innerHTML = '<i class="fas fa-exclamation-triangle"></i> Error! Try Again';
                     btn.disabled = false;
                     btn.classList.add('error');
+                    btn.title = `PDF generation failed: ${error.message}`;
                 });
+                alert(`Sorry, the resume PDF could not be generated: ${error.message}`);
                
                 // Reset buttons after delay
                 setTimeout(() => {
@@ -1172,27 +1226,45 @@
                         btn.innerHTML = '<i class="fas fa-download"></i> Download Resume';
                         btn.disabled = false;
                         btn.classList.remove('error');
+                        btn.removeAttribute('title');
                     });
                 }, 3000);
             }
         }
 
+        // Resolves an anchor href to an element, or null when the href is not a
+        // usable selector (e.g. a bare "#", which makes querySelector throw).
+        function resolveAnchorTarget(href) {
+            if (!href || href === '#') {
+                return null;
+            }
+            try {
+                return document.querySelector(href);
+            } catch (error) {
+                console.error(`Invalid anchor target "${href}":`, error);
+                return null;
+            }
+        }
+
         // Smooth scrolling for anchor links
-        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-            anchor.addEventListener('click', function (e) {
-                e.preventDefault();
-               
-                const targetId = this.getAttribute('href');
-                const targetElement = document.querySelector(targetId);
-               
-                if (targetElement) {
+        function setupSmoothScrolling() {
+            document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+                anchor.addEventListener('click', function (e) {
+                    const targetElement = resolveAnchorTarget(this.getAttribute('href'));
+
+                    // Leave navigation to the browser when there is no target to scroll to
+                    if (!targetElement) {
+                        return;
+                    }
+
+                    e.preventDefault();
                     window.scrollTo({
                         top: targetElement.offsetTop - 70,
                         behavior: 'smooth'
                     });
-                }
+                });
             });
-        });
+        }
     </script>
 </body>
 </html>
