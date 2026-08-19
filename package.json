@@ -1,0 +1,17 @@
+{
+  "name": "waqar-ramzan-portfolio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Professional portfolio website for Waqar Ramzan",
+  "license": "MIT",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^2.1.8",
+    "jsdom": "^25.0.1",
+    "vitest": "^2.1.8"
+  }
+}

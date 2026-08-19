@@ -37,12 +37,22 @@ A modern, responsive portfolio website showcasing Waqar Ramzan's professional ex
    ```
 2. Open `index.html` in your browser - no server required!
 
+## Running the Tests 🧪
+
+The page logic lives in `assets/js/app.js` and is unit tested with [Vitest](https://vitest.dev/) + jsdom:
+
+```bash
+npm install
+npm test          # run the suite
+npm run coverage  # run the suite with a coverage report
+```
+
 ## How to Customize 🎨
 
 To personalize this portfolio for your own use:
 
 1. Replace the profile picture in `index.html` (line ~150)
-2. Update all personal information in the `resumeData` object (starting line ~790)
+2. Update all personal information in the `resumeData` object in `assets/js/app.js`
 3. Modify the color scheme by editing the CSS variables in the `:root` selector
 4. Add/remove sections as needed by editing the HTML structure
 
